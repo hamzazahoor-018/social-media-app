@@ -1,0 +1,306 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import useSupabase from "../hooks/useSupabase";
+import FriendList from "../components/FriendList";
+import Requests from "../components/Requests";
+import SentRequests from "../components/SentRequests";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Users, Send, Inbox, Search as SearchIcon, UserPlus, Clock, UserCheck } from "lucide-react";
+
+function Friends() {
+    const supabase = useSupabase();
+    const [currentUser, setCurrentUser] = useState(null);
+    const [allUsers, setAllUsers] = useState([]);
+    const [filteredUsers, setFilteredUsers] = useState([]);
+    const [searchQuery, setSearchQuery] = useState("");
+    const [loading, setLoading] = useState(true);
+    const [requestStatus, setRequestStatus] = useState({});
+    const [refreshTrigger, setRefreshTrigger] = useState(0);
+
+    const triggerRefresh = () => {
+        setRefreshTrigger(prev => prev + 1);
+    };
+
+    useEffect(() => {
+        fetchCurrentUserAndAllUsers();
+    }, [supabase, refreshTrigger]);
+
+    const fetchCurrentUserAndAllUsers = async () => {
+        try {
+            setLoading(true);
+      
+            // Fetch authenticated user
+            const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+            if (authError || !authUser) throw authError || new Error("Not authenticated");
+            
+            setCurrentUser(authUser);
+
+            const { data: users, error } = await supabase
+                .from("profiles")
+                .select("id, name, email")
+                .neq("id", authUser.id);
+
+            if (error) throw error;
+            setAllUsers(users || []);
+            setFilteredUsers(users || []);
+
+            if (users && users.length > 0) {
+                // Fetch all friendships for current user in one query
+                const { data: allFriendships } = await supabase
+                    .from("friends")
+                    .select("*")
+                    .or(`requestor_id.eq.${authUser.id},receiver_id.eq.${authUser.id}`);
+
+                // Build status map from friendships
+                const statuses = {};
+                for (const targetUser of users) {
+                    const friendship = allFriendships?.find(
+                        f => (f.requestor_id === targetUser.id || f.receiver_id === targetUser.id)
+                    );
+
+                    if (!friendship) {
+                        statuses[targetUser.id] = { status: "none", text: "Add Friend" };
+                    } else if (friendship.status === "accepted") {
+                        statuses[targetUser.id] = { status: "friends", text: "Friends" };
+                    } else if (friendship.requestor_id === authUser.id) {
+                        statuses[targetUser.id] = { status: "pending", text: "Pending" };
+                    } else {
+                        statuses[targetUser.id] = { status: "received", text: "Pending" };
+                    }
+                }
+                setRequestStatus(statuses);
+            }
+        } catch (error) {
+            console.error("Error fetching users:", error.message || error);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleSearch = (query) => {
+        setSearchQuery(query);
+        if (!query.trim()) {
+            setFilteredUsers(allUsers);
+        } else {
+            const filtered = allUsers.filter(
+                user =>
+                    user.name?.toLowerCase().includes(query.toLowerCase()) ||
+                    user.email?.toLowerCase().includes(query.toLowerCase())
+            );
+            setFilteredUsers(filtered);
+        }
+    };
+
+    const handleSendFriendRequest = async (targetUserId) => {
+        if (!currentUser) {
+            console.error("Current user not loaded");
+            return;
+        }
+        
+        try {
+            const { error } = await supabase
+                .from("friends")
+                .insert([{
+                    requestor_id: currentUser.id,
+                    receiver_id: targetUserId,
+                    status: "pending"
+                }]);
+
+            if (error) throw error;
+
+            setRequestStatus(prev => ({
+                ...prev,
+                [targetUserId]: { status: "pending", text: "Pending" }
+            }));
+            
+            // Trigger refresh to update all friend-related components
+            triggerRefresh();
+        } catch (error) {
+            console.error("Error sending request:", error.message || error);
+        }
+    };
+
+    return (
+        <div className="min-h-screen bg-gradient-to-b from-gray-50 to-gray-100">
+            {/* Header */}
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white py-8">
+                <div className="px-6">
+                    <h1 className="text-4xl font-bold mb-2">Friends & Community</h1>
+                    <p className="text-blue-100">Connect with people and manage your friend requests</p>
+                </div>
+            </div>
+
+            <div className="px-6 py-8">
+                {/* Main Content Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    {/* Left Sidebar - Requests & Friends */}
+                    <div className="lg:col-span-1 space-y-6">
+                        {/* Requests & Friends Sections */}
+                        <Card className="shadow-md border-0">
+                            <CardHeader className="bg-gradient-to-r from-purple-50 to-pink-50 border-b">
+                                <CardTitle className="text-lg flex items-center gap-2">
+                                    <Users size={20} className="text-purple-600" />
+                                    Your Friends
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent className="pt-6">
+                                <FriendList refreshTrigger={refreshTrigger} onUpdate={triggerRefresh} />
+                            </CardContent>
+                        </Card>
+
+                        <Card className="shadow-md border-0">
+                            <CardHeader className="bg-gradient-to-r from-blue-50 to-indigo-50 border-b">
+                                <CardTitle className="text-lg flex items-center gap-2">
+                                    <Inbox size={20} className="text-blue-600" />
+                                    Incoming Requests
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent className="pt-6">
+                                <Requests onUpdate={triggerRefresh} refreshTrigger={refreshTrigger} />
+                            </CardContent>
+                        </Card>
+
+                        <Card className="shadow-md border-0">
+                            <CardHeader className="bg-gradient-to-r from-green-50 to-emerald-50 border-b">
+                                <CardTitle className="text-lg flex items-center gap-2">
+                                    <Send size={20} className="text-green-600" />
+                                    Sent Requests
+                                </CardTitle>
+                            </CardHeader>
+                            <CardContent className="pt-6">
+                                <SentRequests onUpdate={triggerRefresh} refreshTrigger={refreshTrigger} />
+                            </CardContent>
+                        </Card>
+                    </div>
+
+                    {/* Right Content - People You May Know */}
+                    <div className="lg:col-span-2">
+                        <Card className="shadow-lg border-0">
+                            <CardHeader className="bg-gradient-to-r from-indigo-50 to-blue-50 border-b">
+                                <CardTitle className="text-2xl flex items-center gap-2">
+                                    <Users size={24} className="text-indigo-600" />
+                                    People You May Know
+                                </CardTitle>
+                                <p className="text-sm text-gray-600 mt-2">Discover and connect with new people</p>
+                            </CardHeader>
+                            <CardContent className="pt-6">
+                                {/* Search Bar */}
+                                <div className="mb-6">
+                                    <div className="relative">
+                                        <SearchIcon className="absolute left-3 top-3 text-gray-400" size={20} />
+                                        <Input
+                                            type="text"
+                                            placeholder="Search by name or email..."
+                                            value={searchQuery}
+                                            onChange={(e) => handleSearch(e.target.value)}
+                                            className="pl-10 border-gray-300 focus:border-indigo-500"
+                                        />
+                                    </div>
+                                    <p className="text-xs text-gray-500 mt-2">
+                                        Showing {filteredUsers.length} of {allUsers.length} people
+                                    </p>
+                                </div>
+
+                                {/* People Grid */}
+                                {loading ? (
+                                    <div className="text-center py-12">
+                                        <div className="animate-spin w-8 h-8 border-4 border-indigo-200 border-t-indigo-600 rounded-full mx-auto mb-4"></div>
+                                        <p className="text-gray-600">Loading people...</p>
+                                    </div>
+                                ) : filteredUsers.length === 0 ? (
+                                    <div className="text-center py-12">
+                                        <Users size={40} className="mx-auto text-gray-400 mb-3" />
+                                        <p className="text-gray-600 font-medium">No people found</p>
+                                        <p className="text-gray-500 text-sm mt-1">Try a different search</p>
+                                    </div>
+                                ) : (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                                        {filteredUsers.map((user) => {
+                                            const status = requestStatus[user.id];
+                                            return (
+                                                <div
+                                                    key={user.id}
+                                                    className="p-4 border border-gray-200 rounded-lg hover:border-indigo-300 hover:shadow-md transition-all"
+                                                >
+                                                    {/* Avatar */}
+                                                    <div className="flex justify-center mb-4">
+                                                        <Avatar className="w-16 h-16">
+                                                            <AvatarImage
+                                                                src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${user.id}`}
+                                                                alt={user.name}
+                                                            />
+                                                            <AvatarFallback className="bg-gradient-to-br from-indigo-500 to-purple-500 text-white font-bold text-xl">
+                                                                {(user.name || 'U')?.charAt(0).toUpperCase()}
+                                                            </AvatarFallback>
+                                                        </Avatar>
+                                                    </div>
+
+                                                    {/* User Info */}
+                                                    <div className="text-center mb-4">
+                                                        <p className="font-semibold text-gray-900 truncate">
+                                                            {user.name || 'Anonymous'}
+                                                        </p>
+                                                        <p className="text-xs text-gray-500 truncate mt-1">
+                                                            {user.email}
+                                                        </p>
+                                                    </div>
+
+                                                    {/* Action Button */}
+                                                    <Button
+                                                        onClick={() => handleSendFriendRequest(user.id)}
+                                                        disabled={status?.status !== "none"}
+                                                        className={`w-full flex items-center justify-center gap-2 ${
+                                                            status?.status === "friends"
+                                                                ? "bg-green-100 text-green-700 hover:bg-green-100 cursor-default"
+                                                                : status?.status === "pending"
+                                                                ? "bg-yellow-100 text-yellow-700 hover:bg-yellow-100 cursor-default"
+                                                                : status?.status === "received"
+                                                                ? "bg-blue-100 text-blue-700 hover:bg-blue-100 cursor-default"
+                                                                : "bg-indigo-600 hover:bg-indigo-700 text-white"
+                                                        }`}
+                                                    >
+                                                        {status?.status === "friends" && (
+                                                            <>
+                                                                <UserCheck size={16} />
+                                                                Friends
+                                                            </>
+                                                        )}
+                                                        {status?.status === "pending" && (
+                                                            <>
+                                                                <Clock size={16} />
+                                                                Pending
+                                                            </>
+                                                        )}
+                                                        {status?.status === "received" && (
+                                                            <>
+                                                                <Clock size={16} />
+                                                                Pending
+                                                            </>
+                                                        )}
+                                                        {status?.status === "none" && (
+                                                            <>
+                                                                <UserPlus size={16} />
+                                                                Add Friend
+                                                            </>
+                                                        )}
+                                                    </Button>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </CardContent>
+                        </Card>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export default Friends;
