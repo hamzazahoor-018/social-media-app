@@ -1,19 +1,33 @@
 import { createClient } from '@/lib/supabase/server'
 
 export async function GET(request, { params }) {
-  const { id } = params
-  const supabase = await createClient()
+  try {
+    const { id } = await params
+    if (!id) {
+      console.error('Comments GET: missing post id in params', params)
+      return new Response(JSON.stringify({ error: 'Missing post id' }), { status: 400 })
+    }
+    const supabase = await createClient()
 
-  const { data: comments, error } = await supabase
-    .from('comments')
-    .select('*')
-    .eq('post_id', id)
-    .is('parent_id', null)
-    .order('created_at', { ascending: true })
+    console.log('Comments GET: fetching comments for post id=', id)
+    const { data: comments, error } = await supabase
+      .from('comments')
+      .select('*')
+      .eq('post_id', id)
+      .is('parent_id', null)
+      .order('created_at', { ascending: true })
 
-  if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500 })
+    if (error) {
+      console.error('Supabase error fetching comments:', error)
+      return new Response(JSON.stringify({ error: error.message, details: error }), { status: 500 })
+    }
 
-  return new Response(JSON.stringify({ comments }), { status: 200 })
+    console.log(`Comments GET: found ${Array.isArray(comments) ? comments.length : 0} comments for post ${id}`)
+    return new Response(JSON.stringify({ comments }), { status: 200 })
+  } catch (err) {
+    console.error('Unexpected error in comments GET:', err)
+    return new Response(JSON.stringify({ error: err?.message || String(err), stack: err?.stack }), { status: 500 })
+  }
 }
 
 export async function POST(request, { params }) {
@@ -34,12 +48,12 @@ export async function POST(request, { params }) {
     .eq('id', user.id)
     .single()
 
-  const author_name = profile?.name || null
+  const authorname = profile?.name || null
 
   const insertObj = {
     post_id: id,
     user_id: user.id,
-    author_name,
+    authorname,
     content,
   }
 

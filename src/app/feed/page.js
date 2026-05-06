@@ -1,6 +1,7 @@
 "use client";
 
 import { useState , useEffect} from "react";
+import axios from 'axios';
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,10 +9,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import Posts from "@/app/components/Posts";
-import useSupabase from "@/app/hooks/useSupabase";
 
 export default function Feed() {
-    const supabase = useSupabase();
+    // Use backend API routes instead of client-side Supabase for data operations
     const [posts, setPosts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [creating, setCreating] = useState(false);
@@ -25,7 +25,8 @@ export default function Feed() {
     useEffect(() => {
         const fetchUserAndPosts = async () => {
             try {
-                const { data: { user } } = await supabase.auth.getUser();
+                const { data } = await axios.get('/api/auth/user');
+                const user = data.user || null;
                 setUser(user);
                 if (user) {
                     await fetchPosts();
@@ -35,7 +36,7 @@ export default function Feed() {
             }
         };
         fetchUserAndPosts();
-    }, [supabase]);
+    }, []);
 
 
     const createPost = async () => {
@@ -46,24 +47,16 @@ export default function Feed() {
 
         setCreating(true);
         try {
-            // Get user's profile name
-            const { data: profile } = await supabase
-                .from("profiles")
-                .select("name")
-                .eq("id", user.id)
-                .single();
-            
-            const { data, error } = await supabase
-                .from("posts")
-                .insert({ user_id: user.id, authorname: profile?.name || 'Anonymous', title: post.title, content: post.content })
-                .select();
-            
-            if (error) throw error;
-            
-            setPost({ title: "", content: "" }); 
-            setPosts([data[0], ...posts]);
+            const { data } = await axios.post('/api/posts', {
+                title: post.title,
+                content: post.content,
+            });
+
+            const created = data.post;
+            setPost({ title: "", content: "" });
+            setPosts([created, ...posts]);
         } catch (error) {
-            console.error("Error creating post:", error);
+            console.error("Error creating post:", error?.response?.data || error.message || error);
             alert("Failed to create post");
         } finally {
             setCreating(false);
@@ -72,15 +65,10 @@ export default function Feed() {
 
     const fetchPosts = async () => {
         try {
-            const { data, error } = await supabase
-                .from("posts")
-                .select("*")
-                .order("created_at", { ascending: false });
-            
-            if (error) throw error;
-            setPosts(data || []);
+            const { data } = await axios.get('/api/posts');
+            setPosts(data.posts || []);
         } catch (error) {
-            console.error("Error fetching posts:", error);
+            console.error("Error fetching posts:", error?.response?.data || error.message || error);
         } finally {
             setLoading(false);
         }

@@ -7,7 +7,6 @@ export async function GET() {
   if (error) return new Response(JSON.stringify({ error: error.message }), { status: 500 })
   if (!user) return new Response(JSON.stringify({ user: null }), { status: 200 })
 
-  // Optionally fetch profile
   const { data: profile } = await supabase.from('profiles').select('id,name,email').eq('id', user.id).single()
 
   return new Response(JSON.stringify({ user, profile }), { status: 200 })

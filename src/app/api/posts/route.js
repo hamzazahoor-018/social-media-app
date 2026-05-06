@@ -30,12 +30,12 @@ export async function POST(request) {
     .eq('id', user.id)
     .single()
 
-  const author_name = profile?.name || null
+  const authorname = profile?.name || null
 
   const { data, error } = await supabase.from('posts').insert([
     {
       user_id: user.id,
-      author_name,
+      authorname,
       title,
       content,
     },

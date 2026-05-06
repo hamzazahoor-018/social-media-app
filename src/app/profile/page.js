@@ -215,14 +215,6 @@ export default function Profile() {
                                                 <span className="text-sm text-gray-500">
                                                     {formatDate(post.created_at)}
                                                 </span>
-                                                <Button 
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    onClick={() => router.push(`/post/${post.id}`)}
-                                                    className="text-indigo-600 hover:bg-indigo-50"
-                                                >
-                                                    View Post
-                                                </Button>
                                             </div>
                                         </div>
                                     </CardContent>
