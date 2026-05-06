@@ -1,8 +1,3 @@
-/**
- * Format a date string into a relative time format (e.g., "2h ago", "just now")
- * @param {string} dateString - ISO date string
- * @returns {string} Formatted relative time
- */
 export const formatDate = (dateString) => {
     const date = new Date(dateString);
     const now = new Date();

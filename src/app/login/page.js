@@ -33,6 +33,7 @@ export default function Login() {
             });
 
             if (error) throw error;
+            
             router.replace("/feed");
         } catch (err) {
             setError(err.message);

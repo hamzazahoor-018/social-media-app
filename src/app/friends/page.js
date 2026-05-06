@@ -20,15 +20,15 @@ function Friends() {
     const [searchQuery, setSearchQuery] = useState("");
     const [loading, setLoading] = useState(true);
     const [requestStatus, setRequestStatus] = useState({});
-    const [refreshTrigger, setRefreshTrigger] = useState(0);
-
-    const triggerRefresh = () => {
-        setRefreshTrigger(prev => prev + 1);
-    };
+    
+    // Callbacks to update child components' state directly
+    const [sentRequests, setSentRequests] = useState([]);
+    const [incomingRequests, setIncomingRequests] = useState([]);
+    const [friends, setFriends] = useState([]);
 
     useEffect(() => {
         fetchCurrentUserAndAllUsers();
-    }, [supabase, refreshTrigger]);
+    }, [supabase]);
 
     const fetchCurrentUserAndAllUsers = async () => {
         try {
@@ -58,6 +58,10 @@ function Friends() {
 
                 // Build status map from friendships
                 const statuses = {};
+                const incoming = [];
+                const sent = [];
+                const accepted = [];
+
                 for (const targetUser of users) {
                     const friendship = allFriendships?.find(
                         f => (f.requestor_id === targetUser.id || f.receiver_id === targetUser.id)
@@ -67,13 +71,19 @@ function Friends() {
                         statuses[targetUser.id] = { status: "none", text: "Add Friend" };
                     } else if (friendship.status === "accepted") {
                         statuses[targetUser.id] = { status: "friends", text: "Friends" };
+                        accepted.push(friendship);
                     } else if (friendship.requestor_id === authUser.id) {
                         statuses[targetUser.id] = { status: "pending", text: "Pending" };
+                        sent.push(friendship);
                     } else {
                         statuses[targetUser.id] = { status: "received", text: "Pending" };
+                        incoming.push(friendship);
                     }
                 }
                 setRequestStatus(statuses);
+                setSentRequests(sent);
+                setIncomingRequests(incoming);
+                setFriends(accepted);
             }
         } catch (error) {
             console.error("Error fetching users:", error.message || error);
@@ -96,6 +106,41 @@ function Friends() {
         }
     };
 
+    // Called when a request is accepted in Requests component
+    const handleRequestAccepted = (requestorId, newFriend) => {
+        // Update the People grid to show "Friends"
+        setRequestStatus(prev => ({
+            ...prev,
+            [requestorId]: { status: "friends", text: "Friends" }
+        }));
+        // Add new friend directly to FriendList state
+        setFriends(prev => [...prev, newFriend]);
+        // Remove from incoming requests
+        setIncomingRequests(prev => prev.filter(req => req.requestor_id !== requestorId));
+    };
+
+    // Called when a request is declined in Requests component
+    const handleRequestDeclined = (requestorId) => {
+        // Update the People grid to show "Add Friend" again
+        setRequestStatus(prev => ({
+            ...prev,
+            [requestorId]: { status: "none", text: "Add Friend" }
+        }));
+        // Remove from incoming requests
+        setIncomingRequests(prev => prev.filter(req => req.requestor_id !== requestorId));
+    };
+
+    // Called when a sent request is cancelled in SentRequests component
+    const handleSentRequestCancelled = (receiverId) => {
+        // Update the People grid to show "Add Friend" again
+        setRequestStatus(prev => ({
+            ...prev,
+            [receiverId]: { status: "none", text: "Add Friend" }
+        }));
+        // Remove from sent requests
+        setSentRequests(prev => prev.filter(req => req.receiver_id !== receiverId));
+    };
+
     const handleSendFriendRequest = async (targetUserId) => {
         if (!currentUser) {
             console.error("Current user not loaded");
@@ -103,23 +148,27 @@ function Friends() {
         }
         
         try {
-            const { error } = await supabase
+            const { data, error } = await supabase
                 .from("friends")
                 .insert([{
                     requestor_id: currentUser.id,
                     receiver_id: targetUserId,
                     status: "pending"
-                }]);
+                }])
+                .select();
 
             if (error) throw error;
 
+            // Update only the local requestStatus for the People grid
             setRequestStatus(prev => ({
                 ...prev,
                 [targetUserId]: { status: "pending", text: "Pending" }
             }));
             
-            // Trigger refresh to update all friend-related components
-            triggerRefresh();
+            // Add new sent request directly to SentRequests state
+            if (data && data.length > 0) {
+                setSentRequests(prev => [data[0], ...prev]);
+            }
         } catch (error) {
             console.error("Error sending request:", error.message || error);
         }
@@ -149,7 +198,7 @@ function Friends() {
                                 </CardTitle>
                             </CardHeader>
                             <CardContent className="pt-6">
-                                <FriendList refreshTrigger={refreshTrigger} onUpdate={triggerRefresh} />
+                                <FriendList friends={friends} />
                             </CardContent>
                         </Card>
 
@@ -161,7 +210,11 @@ function Friends() {
                                 </CardTitle>
                             </CardHeader>
                             <CardContent className="pt-6">
-                                <Requests onUpdate={triggerRefresh} refreshTrigger={refreshTrigger} />
+                                <Requests 
+                                  requests={incomingRequests}
+                                  onRequestAccepted={handleRequestAccepted}
+                                  onRequestDeclined={handleRequestDeclined}
+                                />
                             </CardContent>
                         </Card>
 
@@ -173,7 +226,10 @@ function Friends() {
                                 </CardTitle>
                             </CardHeader>
                             <CardContent className="pt-6">
-                                <SentRequests onUpdate={triggerRefresh} refreshTrigger={refreshTrigger} />
+                                <SentRequests 
+                                  sentRequests={sentRequests}
+                                  onRequestCancelled={handleSentRequestCancelled}
+                                />
                             </CardContent>
                         </Card>
                     </div>
@@ -243,7 +299,7 @@ function Friends() {
                                                     {/* User Info */}
                                                     <div className="text-center mb-4">
                                                         <p className="font-semibold text-gray-900 truncate">
-                                                            {user.name || 'Anonymous'}
+                                                            {user.name}
                                                         </p>
                                                         <p className="text-xs text-gray-500 truncate mt-1">
                                                             {user.email}

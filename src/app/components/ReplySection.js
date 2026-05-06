@@ -1,12 +1,11 @@
 import { useState, useEffect } from "react";
+import axios from 'axios';
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatDate } from "../lib/dateUtils";
-import useSupabase from "../hooks/useSupabase";
 
 export default function ReplySection({ commentId, postId, user, onCommentAdded }) {
-    const supabase = useSupabase();
     const [content, setContent] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [replies, setReplies] = useState([]);
@@ -14,17 +13,17 @@ export default function ReplySection({ commentId, postId, user, onCommentAdded }
 
     const fetchReplies = async () => {
         try {
+            if (!postId || !commentId) {
+                console.error('fetchReplies: missing postId or commentId', { postId, commentId })
+                setReplies([])
+                setLoading(false)
+                return
+            }
             setLoading(true);
-            const { data, error } = await supabase
-                .from("comments")
-                .select("*")
-                .eq("parent_id", commentId)
-                .order("created_at", { ascending: true });
-            
-            if (error) throw error;
-            setReplies(data || []);
+            const { data } = await axios.get(`/api/posts/${postId}/comments/${commentId}/replies`);
+            setReplies(data.replies || []);
         } catch (error) {
-            console.error("Error fetching replies:", error);
+            console.error("Error fetching replies:", error?.response?.data || error.message || error);
         } finally {
             setLoading(false);
         }
@@ -38,34 +37,20 @@ export default function ReplySection({ commentId, postId, user, onCommentAdded }
         
         setSubmitting(true);
         try {
-            // Get user's profile name
-            const { data: profile } = await supabase
-                .from("profiles")
-                .select("name")
-                .eq("id", user.id)
-                .single();
-            
-            const { data, error } = await supabase
-                .from("comments")
-                .insert({ 
-                    post_id: postId,
-                    user_id: user.id,
-                    authorname: profile?.name || 'Anonymous',
-                    content,
-                    parent_id: commentId 
-                })
-                .select();
-            
-            if (error) throw error;
-            setReplies([...replies, data[0]]);
+            if (!postId || !commentId) throw new Error('Missing postId or commentId')
+            const { data } = await axios.post(`/api/posts/${postId}/comments/${commentId}/replies`, {
+                content,
+            });
+
+            const created = data.reply;
+            setReplies([...replies, created]);
             setContent("");
-            
-            // Notify parent that a comment was added
+
             if (onCommentAdded) {
                 onCommentAdded();
             }
         } catch (error) {
-            console.error("Error adding reply:", error);
+            console.error("Error adding reply:", error?.response?.data || error.message || error);
             alert("Failed to add reply");
         } finally {
             setSubmitting(false);
@@ -74,7 +59,7 @@ export default function ReplySection({ commentId, postId, user, onCommentAdded }
 
     useEffect(() => {
         fetchReplies();
-    }, [commentId, supabase]);
+    }, [commentId, postId]);
 
     return (
         <div className="ml-10 mt-3 space-y-3 border-l-2 border-gray-200 pl-4">

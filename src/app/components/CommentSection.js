@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import axios from 'axios';
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,7 +9,7 @@ import { formatDate } from "../lib/dateUtils";
 import ReplySection from "./ReplySection";
 import useSupabase from "../hooks/useSupabase";
 
-//move api calls 
+//move api calls {moved to api route} 
 
 export default function CommentSection({ postId, user, onCommentAdded, onCommentDeleted }) {
     const supabase = useSupabase();
@@ -21,18 +22,17 @@ export default function CommentSection({ postId, user, onCommentAdded, onComment
 
     const fetchComments = async () => {
         try {
+            if (!postId) {
+                console.error('fetchComments: missing postId', postId)
+                setComments([])
+                setLoading(false)
+                return
+            }
             setLoading(true);
-            const { data, error } = await supabase
-                .from("comments")
-                .select("*")
-                .eq("post_id", postId)
-                .is("parent_id", null)
-                .order("created_at", { ascending: false });
-            
-            if (error) throw error;
-            setComments(data || []);
+            const { data } = await axios.get(`/api/posts/${postId}/comments`);
+            setComments(data.comments || []);
         } catch (error) {
-            console.error("Error fetching comments:", error);
+            console.error("Error fetching comments:", error?.response?.data || error.message || error);
         } finally {
             setLoading(false);
         }
@@ -44,34 +44,23 @@ export default function CommentSection({ postId, user, onCommentAdded, onComment
 
         setSubmitting(true);
         try {
-            // Get user's profile name
-            const { data: profile } = await supabase
-                .from("profiles")
-                .select("name")
-                .eq("id", user.id)
-                .single();
-            
-            const { data, error } = await supabase
-                .from("comments")
-                .insert({ 
-                    post_id: postId, 
-                    user_id: user.id,
-                    authorname: profile?.name || 'Anonymous',
-                    content: newComment,
-                    parent_id: null 
-                })
-                .select();
-            
-            if (error) throw error;
-            
-            setComments([data[0], ...comments]);
+            if (!postId) {
+                throw new Error('Missing postId')
+            }
+            const { data } = await axios.post(`/api/posts/${postId}/comments`, {
+                content: newComment,
+                parent_id: null,
+            });
+
+            const created = data.comment;
+            setComments([created, ...comments]);
             setNewComment("");
-            
+
             if (onCommentAdded) {
                 onCommentAdded();
             }
         } catch (error) {
-            console.error("Error adding comment:", error);
+            console.error("Error adding comment:", error?.response?.data || error.message || error);
         } finally {
             setSubmitting(false);
         }
